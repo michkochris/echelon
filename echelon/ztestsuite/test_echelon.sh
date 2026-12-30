@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$ROOT_DIR"
+
 # Pre-clean stale sockets, A/B shm, and leftover test processes from prior runs
 sudo rm -f /run/echelon/titan.sock /run/echelon/state.shm /run/omnivault/speech.sock
 sudo pkill -9 -x sleep 2>/dev/null || true

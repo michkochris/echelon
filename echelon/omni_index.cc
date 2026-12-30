@@ -23,20 +23,21 @@
 namespace {
 
 /* Strictly sorted compile-time .rodata table (zero heap, zero static ctors) */
-constexpr std::array<std::string_view, 65> k_applet_registry = {
+constexpr std::array<std::string_view, 69> k_applet_registry = {
     "ar",         "arch-pkg",  "arch-utils", "cat",       "chmod",
     "chown",      "cp",        "crackpkg",   "dd",        "deb-pkg",
-    "dvf",        "echctl",    "echelon",    "echelond",  "egrep",
-    "fgrep",      "grep",      "gunzip",     "gzip",      "halt",
-    "httpd",      "init",      "insmod",     "kill",      "less",
-    "linuxrc",    "ln",        "ls",         "md5sum",    "mkdir",
-    "modprobe",   "more",      "mount",      "mv",        "nice",
-    "omniash",    "pacfiend",  "ping",       "poweroff",  "readlink",
-    "reboot",     "rm",        "rmmod",      "rpm-pkg",   "runepkg",
-    "sanitize",   "sed",       "service",    "sh",        "sha256sum",
-    "tar",        "tictactoe", "touch",      "tui",       "umount",
-    "unxz",       "unzstd",    "util_dvf",   "vi",        "wget",
-    "xz",         "xzcat",     "zcat",       "zstd",      "zstdcat"
+    "diff",       "doctor",    "dvf",        "echctl",    "echelon",
+    "echelond",   "egrep",     "expr",       "fgrep",     "grep",
+    "gunzip",     "gzip",      "halt",       "httpd",     "init",
+    "insmod",     "kill",      "less",       "linuxrc",   "ln",
+    "ls",         "md5sum",    "mkdir",      "modprobe",  "more",
+    "mount",      "mv",        "nice",       "omniash",   "pacfiend",
+    "patch",      "ping",      "poweroff",   "readlink",  "reboot",
+    "rm",         "rmmod",     "rpm-pkg",    "runepkg",   "sanitize",
+    "sed",        "service",   "sh",         "sha256sum", "tar",
+    "tictactoe",  "touch",     "tui",        "umount",    "unxz",
+    "unzstd",     "util_dvf",  "vi",         "wget",      "xz",
+    "xzcat",      "zcat",      "zstd",       "zstdcat"
 };
 
 } /* namespace */

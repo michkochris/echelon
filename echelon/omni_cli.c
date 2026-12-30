@@ -213,7 +213,11 @@ int omni_exec_chain(char **argv, const omni_chain_t *chain) {
         argv[end_idx] = NULL;
 
         if (cmd->app && cmd->app->main_fn) {
-            status = cmd->app->main_fn(cmd->argc, &argv[cmd->start]);
+            if (omni_handle_applet_meta(cmd->app->name, cmd->argc, &argv[cmd->start], 0)) {
+                status = 0;
+            } else {
+                status = cmd->app->main_fn(cmd->argc, &argv[cmd->start]);
+            }
         } else {
             fprintf(stderr, "omnivault: applet main function missing for slice %d\n", i);
             status = 127;

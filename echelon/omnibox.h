@@ -43,6 +43,8 @@ OMNI_API int omni_library_init(void);
 OMNI_API int omni_dispatch_call(const char *applet_name, int argc, char **argv);
 OMNI_API const char* omni_get_version(void);
 OMNI_API void omni_print_version(void);
+OMNI_API void omni_print_applet_version(const char *applet_name, int standalone_mode);
+OMNI_API void omni_print_applet_help(const char *applet_name, int standalone_mode);
 OMNI_API int omni_autocomplete_query(const char *prefix, char ***results_out);
 
 #ifdef __cplusplus

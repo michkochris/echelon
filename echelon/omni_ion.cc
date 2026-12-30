@@ -32,11 +32,47 @@
 #include <time.h>
 #include <limits.h>
 #include <errno.h>
-#include <strings.h>
 
 #include "utility_net.h"
 
 namespace {
+
+unsigned char ion_ascii_tolower(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+}
+
+bool ion_is_ascii_digit(unsigned char c) {
+    return (c >= '0' && c <= '9');
+}
+
+bool ion_ascii_eq_ci(const char *a, const char *b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        if (ion_ascii_tolower(static_cast<unsigned char>(*a)) !=
+            ion_ascii_tolower(static_cast<unsigned char>(*b))) {
+            return false;
+        }
+        ++a;
+        ++b;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+const char *ion_ascii_find_ci(const char *haystack, const char *needle) {
+    if (!haystack || !needle) return nullptr;
+    size_t nlen = std::strlen(needle);
+    if (nlen == 0) return haystack;
+    for (const char *p = haystack; *p != '\0'; ++p) {
+        size_t j = 0;
+        while (j < nlen && p[j] != '\0' &&
+               ion_ascii_tolower(static_cast<unsigned char>(p[j])) ==
+               ion_ascii_tolower(static_cast<unsigned char>(needle[j]))) {
+            ++j;
+        }
+        if (j == nlen) return p;
+    }
+    return nullptr;
+}
 
 const char *ion_basename(const char *path) {
     if (!path) return "";
@@ -108,7 +144,7 @@ struct WgetHeaderCtx {
 int wget_server_header_cb(const char *name, const char *value, void *ctx_ptr) {
     auto *hctx = static_cast<WgetHeaderCtx *>(ctx_ptr);
     if (!hctx) return 0;
-    if (name && strcasecmp(name, "Content-Range") == 0) {
+    if (name && ion_ascii_eq_ci(name, "Content-Range")) {
         hctx->saw_content_range = 1;
     }
     if (hctx->show_headers) {
@@ -749,7 +785,7 @@ const char *httpd_mime_type(const std::string &path) {
     size_t dot = path.rfind('.');
     if (dot == std::string::npos) return "application/octet-stream";
     std::string ext = path.substr(dot + 1);
-    for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (char &c : ext) c = static_cast<char>(ion_ascii_tolower(static_cast<unsigned char>(c)));
     if (ext == "html" || ext == "htm") return "text/html; charset=utf-8";
     if (ext == "css")  return "text/css; charset=utf-8";
     if (ext == "js")   return "application/javascript; charset=utf-8";
@@ -846,16 +882,16 @@ void httpd_handle_client(int cfd, const std::string &root_real, bool verbose) {
     uint64_t range_start = 0;
     uint64_t range_end = 0;
     bool has_range_end = false;
-    const char *rng_hdr = strcasestr(req_buf, "\r\nRange:");
+    const char *rng_hdr = ion_ascii_find_ci(req_buf, "\r\nRange:");
     if (rng_hdr) {
-        const char *b = strcasestr(rng_hdr, "bytes=");
+        const char *b = ion_ascii_find_ci(rng_hdr, "bytes=");
         if (b) {
             b += 6;
             char *dash = nullptr;
             range_start = std::strtoull(b, &dash, 10);
             if (dash && *dash == '-') {
                 has_range = true;
-                if (std::isdigit(static_cast<unsigned char>(dash[1]))) {
+                if (ion_is_ascii_digit(static_cast<unsigned char>(dash[1]))) {
                     range_end = std::strtoull(dash + 1, nullptr, 10);
                     has_range_end = true;
                 }

@@ -19,6 +19,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 MODE="auto"
 RESULTS_FILE="$SCRIPT_DIR/precise_failure_results.txt"
 CASE_TIMEOUT_SEC=15
@@ -35,13 +36,13 @@ for arg in "$@"; do
     esac
 done
 
-ECHELON_BIN="$SCRIPT_DIR/_install/sbin/echelon"
-if [ ! -x "$ECHELON_BIN" ] && [ -x "$SCRIPT_DIR/echelon" ]; then
-    ECHELON_BIN="$SCRIPT_DIR/echelon"
+ECHELON_BIN="$ROOT_DIR/_install/sbin/echelon"
+if [ ! -x "$ECHELON_BIN" ] && [ -x "$ROOT_DIR/echelon" ]; then
+    ECHELON_BIN="$ROOT_DIR/echelon"
 fi
 if [ ! -x "$ECHELON_BIN" ]; then
     echo "==> Building standalone Echelon binary (-DECHELON_STANDALONE)..."
-    make -C "$SCRIPT_DIR" echelon-standalone || exit 1
+    make -C "$ROOT_DIR" echelon-standalone || exit 1
 fi
 
 # Detect QEMU + Kernel + cpio availability

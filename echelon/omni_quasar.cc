@@ -5,11 +5,13 @@
  * - Filename:    omni_quasar.cc
  * - Layer Tier:  Tier 2 (High-Level Heavy Lifters)
  * - Language:    C++20 (-fno-exceptions -fno-rtti)
- * - Description: Implements full POSIX <regex.h> clean-room 'grep'/'egrep'/
- *                'fgrep' (-E, -F, -i, -v, -n, -c, -l, -L, -q, -r, -o, -w, -x,
- *                -e, -f, -m, -h, -H) and 'sed' (-n, -e, -f, -E/-r, -i, s///gipN
- *                with backreferences \1..\9 & &, d, p, q, =, y///, a/i/c,
- *                line & regex address ranges + ! negation). Zero external libs.
+ * - Description: Implements Layer 0 Gen 2 Pike VM (utility_regex.h) clean-room
+ *                'grep'/'egrep'/'fgrep' (-E, -F, -G, -i, -v, -n, -c, -l, -L,
+ *                -q, -r, -o, -w, -x, -e, -f, -m, -h, -H) and 'sed' (-n, -e, -f,
+ *                -E/-r, -i, s///gipN with replacement \1..\9 & &, d, p, q, =,
+ *                y///, a/i/c, line & regex address ranges + ! negation).
+ *                Zero POSIX <regex.h>, zero <cctype>, guaranteed O(N*M) linear
+ *                ReDoS-proof matching, NUL-safe slice execution.
  *
  * Author / Maintainer: Christopher Michael Michko <michkochris@gmail.com> & Gemini AI Architect
  * License: GNU General Public License v3.0 (GPLv3)
@@ -18,18 +20,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cctype>
+#include <memory>
+#include <new>
 #include <string>
 #include <vector>
 #include <fstream>
 #include <iostream>
-#include <regex.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <errno.h>
 
 #include "omni_bridge.h"
+#include "utility_regex.h"
 
 namespace {
 
@@ -39,12 +42,152 @@ const char *quasar_basename(const char *path) {
     return slash ? (slash + 1) : path;
 }
 
+bool is_ascii_digit(unsigned char c) {
+    return (c >= '0' && c <= '9');
+}
+
+bool is_ascii_alnum(unsigned char c) {
+    return (c >= '0' && c <= '9') ||
+           (c >= 'A' && c <= 'Z') ||
+           (c >= 'a' && c <= 'z');
+}
+
+unsigned char ascii_tolower(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+}
+
 bool is_word_char(unsigned char c) {
-    return std::isalnum(c) != 0 || c == '_';
+    return is_ascii_alnum(c) || c == '_';
+}
+
+utility_slice_t slice_from_string(const std::string &s) {
+    utility_slice_t sl;
+    sl.data = s.data();
+    sl.len = s.size();
+    return sl;
 }
 
 /* ========================================================================= */
-/* GREP / EGREP / FGREP (POSIX <regex.h> + fixed-string engine)              */
+/* RAII Layer 0 Pike VM Wrapper (Heap-Pinned Arenas, -fno-exceptions Safe)   */
+/* ========================================================================= */
+
+struct QuasarRegex {
+    std::vector<unsigned char> compile_buf;
+    std::vector<unsigned char> scratch_buf;
+    utility_arena_t            compile_arena;
+    utility_arena_t            scratch_arena;
+    utility_regex_t            re;
+    utility_regex_ctx_t        ctx;
+    bool                       valid = false;
+    bool                       nosub = false;
+
+    static std::unique_ptr<QuasarRegex> compile(
+        const std::string &raw_pat,
+        bool extended,
+        bool icase,
+        bool nosub_flag,
+        bool wrap_whole_line,
+        bool wrap_group_only,
+        std::string &err_out
+    ) {
+        std::unique_ptr<QuasarRegex> qr(new (std::nothrow) QuasarRegex());
+        if (!qr) {
+            err_out = "out of memory allocating regex engine";
+            return nullptr;
+        }
+
+        const size_t compile_cap = 512U * 1024U;
+        qr->compile_buf.resize(compile_cap);
+        if (utility_arena_init_fixed(&qr->compile_arena,
+                                     qr->compile_buf.data(),
+                                     qr->compile_buf.size()) != UTILITY_SUCCESS) {
+            err_out = "failed to initialize regex compile arena";
+            return nullptr;
+        }
+
+        utility_diag_t diag;
+        std::memset(&diag, 0, sizeof(diag));
+
+        utility_slice_t ere_slice = slice_from_string(raw_pat);
+        if (!extended) {
+            utility_slice_t translated;
+            utility_error_t brc = utility_regex_bre_to_ere(
+                ere_slice, &qr->compile_arena, &translated, &diag);
+            if (brc != UTILITY_SUCCESS) {
+                err_out = (diag.msg && diag.msg[0]) ? diag.msg : "invalid BRE pattern";
+                return nullptr;
+            }
+            ere_slice = translated;
+        }
+
+        std::string wrapped;
+        if (wrap_whole_line) {
+            wrapped.reserve(ere_slice.len + 7U);
+            wrapped.append("^(?:");
+            wrapped.append(ere_slice.data ? ere_slice.data : "", ere_slice.len);
+            wrapped.append(")$");
+            ere_slice = slice_from_string(wrapped);
+        } else if (wrap_group_only) {
+            wrapped.reserve(ere_slice.len + 5U);
+            wrapped.append("(?:");
+            wrapped.append(ere_slice.data ? ere_slice.data : "", ere_slice.len);
+            wrapped.append(")");
+            ere_slice = slice_from_string(wrapped);
+        }
+
+        utility_u32_t flags = UTILITY_REGEX_NONE;
+        if (icase) flags |= UTILITY_REGEX_ICASE;
+        if (nosub_flag) flags |= UTILITY_REGEX_NOSUB;
+
+        utility_error_t crc = utility_regex_compile(
+            &qr->re, ere_slice, flags, &qr->compile_arena, &diag);
+        if (crc != UTILITY_SUCCESS) {
+            err_out = (diag.msg && diag.msg[0]) ? diag.msg : "regex compilation failed";
+            return nullptr;
+        }
+
+        /* Size scratch arena: start compact (256 KiB), grow up to 4 MiB for large capture graphs */
+        size_t scratch_cap = nosub_flag ? (256U * 1024U) : (512U * 1024U);
+        utility_error_t src = UTILITY_ERROR;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            qr->scratch_buf.resize(scratch_cap);
+            if (utility_arena_init_fixed(&qr->scratch_arena,
+                                         qr->scratch_buf.data(),
+                                         qr->scratch_buf.size()) != UTILITY_SUCCESS) {
+                err_out = "failed to initialize regex scratch arena";
+                return nullptr;
+            }
+            src = utility_regex_ctx_init(&qr->ctx, &qr->re, &qr->scratch_arena, 0U);
+            if (src == UTILITY_SUCCESS) break;
+            scratch_cap = 4U * 1024U * 1024U;
+        }
+        if (src != UTILITY_SUCCESS) {
+            err_out = "regex scratch allocation limit exceeded";
+            return nullptr;
+        }
+
+        qr->nosub = nosub_flag;
+        qr->valid = true;
+        return qr;
+    }
+
+    utility_error_t search(
+        const std::string &line,
+        size_t start_offset,
+        int &out_matched,
+        utility_regex_match_t *out_match,
+        utility_diag_t *diag
+    ) {
+        out_matched = 0;
+        if (!valid) return UTILITY_ERROR_INVALID_INPUT;
+        return utility_regex_search(
+            &re, &ctx, slice_from_string(line), start_offset,
+            &out_matched, out_match, diag);
+    }
+};
+
+/* ========================================================================= */
+/* GREP / EGREP / FGREP (Layer 0 Pike VM + utility_regex_find_literal)       */
 /* ========================================================================= */
 
 struct GrepOpts {
@@ -68,9 +211,9 @@ struct GrepOpts {
 };
 
 struct CompiledPattern {
-    std::string raw;
-    regex_t     re;
-    bool        is_regex = false;
+    std::string                  raw;
+    std::unique_ptr<QuasarRegex> re;
+    bool                         is_regex = false;
 };
 
 bool fixed_find_match(const std::string &line, const std::string &pat,
@@ -78,12 +221,15 @@ bool fixed_find_match(const std::string &line, const std::string &pat,
                       size_t start_pos, size_t &m_start, size_t &m_len) {
     if (pat.empty()) {
         if (whole_line) {
-            if (!line.empty()) return false;
-            m_start = 0; m_len = 0;
+            if (!line.empty() || start_pos > 0) return false;
+            m_start = 0;
+            m_len = 0;
             return true;
         }
-        m_start = start_pos; m_len = 0;
-        return start_pos <= line.size();
+        if (start_pos > line.size()) return false;
+        m_start = start_pos;
+        m_len = 0;
+        return true;
     }
 
     if (whole_line) {
@@ -91,59 +237,37 @@ bool fixed_find_match(const std::string &line, const std::string &pat,
         for (size_t i = 0; i < pat.size(); ++i) {
             unsigned char a = static_cast<unsigned char>(line[i]);
             unsigned char b = static_cast<unsigned char>(pat[i]);
-            if (icase) { a = static_cast<unsigned char>(std::tolower(a)); b = static_cast<unsigned char>(std::tolower(b)); }
+            if (icase) {
+                a = ascii_tolower(a);
+                b = ascii_tolower(b);
+            }
             if (a != b) return false;
         }
-        m_start = 0; m_len = pat.size();
+        m_start = 0;
+        m_len = pat.size();
         return true;
     }
 
-    for (size_t pos = start_pos; pos + pat.size() <= line.size(); ++pos) {
-        bool ok = true;
-        for (size_t j = 0; j < pat.size(); ++j) {
-            unsigned char a = static_cast<unsigned char>(line[pos + j]);
-            unsigned char b = static_cast<unsigned char>(pat[j]);
-            if (icase) { a = static_cast<unsigned char>(std::tolower(a)); b = static_cast<unsigned char>(std::tolower(b)); }
-            if (a != b) { ok = false; break; }
-        }
-        if (ok) {
-            if (whole_word) {
-                bool left_ok = (pos == 0) || !is_word_char(static_cast<unsigned char>(line[pos - 1]));
-                bool right_ok = (pos + pat.size() == line.size()) || !is_word_char(static_cast<unsigned char>(line[pos + pat.size()]));
-                if (!left_ok || !right_ok) continue;
-            }
-            m_start = pos;
-            m_len = pat.size();
-            return true;
-        }
-    }
-    return false;
-}
-
-bool regex_find_match(const std::string &line, const regex_t &re,
-                      bool whole_word, bool whole_line,
-                      size_t start_pos, size_t &m_start, size_t &m_len) {
+    utility_u32_t flags = icase ? UTILITY_REGEX_ICASE : UTILITY_REGEX_NONE;
+    utility_slice_t hay = slice_from_string(line);
+    utility_slice_t needle = slice_from_string(pat);
     size_t pos = start_pos;
+
     while (pos <= line.size()) {
-        regmatch_t pm;
-        int eflags = (pos > 0) ? REG_NOTBOL : 0;
-        if (regexec(&re, line.c_str() + pos, 1, &pm, eflags) != 0) {
+        int found = 0;
+        utility_slice_t matched_sl;
+        if (utility_regex_find_literal(hay, needle, flags, pos, &found, &matched_sl) != UTILITY_SUCCESS || !found) {
             return false;
         }
-        size_t s = pos + static_cast<size_t>(pm.rm_so);
-        size_t l = static_cast<size_t>(pm.rm_eo - pm.rm_so);
-        if (whole_line) {
-            if (s == 0 && l == line.size()) {
-                m_start = s; m_len = l;
-                return true;
-            }
-            return false;
-        }
+        size_t s = (matched_sl.data != nullptr)
+            ? static_cast<size_t>(matched_sl.data - line.data())
+            : pos;
+        size_t l = matched_sl.len;
         if (whole_word) {
             bool left_ok = (s == 0) || !is_word_char(static_cast<unsigned char>(line[s - 1]));
             bool right_ok = (s + l == line.size()) || !is_word_char(static_cast<unsigned char>(line[s + l]));
             if (!left_ok || !right_ok) {
-                pos = (l > 0) ? (s + 1) : (pos + 1);
+                pos = s + 1U;
                 continue;
             }
         }
@@ -154,16 +278,74 @@ bool regex_find_match(const std::string &line, const regex_t &re,
     return false;
 }
 
-bool line_matches_any(const std::string &line, const std::vector<CompiledPattern> &pats,
-                      const GrepOpts &opts) {
-    for (const auto &p : pats) {
+bool regex_find_match(const std::string &line, QuasarRegex &qr,
+                      bool whole_word, bool whole_line,
+                      size_t start_pos, size_t &m_start, size_t &m_len,
+                      bool quiet, bool &any_error) {
+    size_t pos = start_pos;
+    while (pos <= line.size()) {
+        int matched = 0;
+        utility_regex_match_t rm;
+        utility_diag_t diag;
+        std::memset(&rm, 0, sizeof(rm));
+        std::memset(&diag, 0, sizeof(diag));
+
+        utility_error_t rc = qr.search(line, pos, matched, qr.nosub ? nullptr : &rm, &diag);
+        if (rc != UTILITY_SUCCESS) {
+            if (!quiet) {
+                std::cerr << "omnivault grep: match error: "
+                          << ((diag.msg && diag.msg[0]) ? diag.msg : "Pike VM limit exceeded") << "\n";
+            }
+            any_error = true;
+            return false;
+        }
+        if (!matched) {
+            return false;
+        }
+        if (qr.nosub) {
+            m_start = 0;
+            m_len = line.size();
+            return true;
+        }
+
+        size_t s = (rm.present[0] && rm.groups[0].data != nullptr)
+            ? static_cast<size_t>(rm.groups[0].data - line.data())
+            : pos;
+        size_t l = rm.present[0] ? rm.groups[0].len : 0U;
+
+        if (whole_line) {
+            if (s == 0 && l == line.size()) {
+                m_start = s;
+                m_len = l;
+                return true;
+            }
+            return false;
+        }
+        if (whole_word) {
+            bool left_ok = (s == 0) || !is_word_char(static_cast<unsigned char>(line[s - 1]));
+            bool right_ok = (s + l == line.size()) || !is_word_char(static_cast<unsigned char>(line[s + l]));
+            if (!left_ok || !right_ok) {
+                pos = (l > 0) ? (s + 1U) : (pos + 1U);
+                continue;
+            }
+        }
+        m_start = s;
+        m_len = l;
+        return true;
+    }
+    return false;
+}
+
+bool line_matches_any(const std::string &line, std::vector<CompiledPattern> &pats,
+                      const GrepOpts &opts, bool &any_error) {
+    for (auto &p : pats) {
         size_t ms = 0, ml = 0;
         if (opts.fixed) {
             if (fixed_find_match(line, p.raw, opts.ignore_case, opts.whole_word, opts.whole_line, 0, ms, ml)) {
                 return true;
             }
-        } else {
-            if (regex_find_match(line, p.re, opts.whole_word, opts.whole_line, 0, ms, ml)) {
+        } else if (p.re) {
+            if (regex_find_match(line, *p.re, opts.whole_word, opts.whole_line, 0, ms, ml, opts.quiet, any_error)) {
                 return true;
             }
         }
@@ -182,7 +364,8 @@ void grep_print_prefix(const std::string &label, bool show_name, unsigned long l
 
 /* Returns: 1 if matched, 0 if no match */
 int grep_stream(std::istream &in, const std::string &label, bool show_name,
-                const std::vector<CompiledPattern> &pats, const GrepOpts &opts) {
+                std::vector<CompiledPattern> &pats, const GrepOpts &opts,
+                bool &any_error) {
     std::string line;
     unsigned long line_no = 0;
     long match_count = 0;
@@ -192,7 +375,7 @@ int grep_stream(std::istream &in, const std::string &label, bool show_name,
             line.pop_back();
         }
         line_no++;
-        bool raw_match = line_matches_any(line, pats, opts);
+        bool raw_match = line_matches_any(line, pats, opts, any_error);
         bool matched = opts.invert ? !raw_match : raw_match;
 
         if (!matched) continue;
@@ -205,21 +388,23 @@ int grep_stream(std::istream &in, const std::string &label, bool show_name,
         }
         if (!opts.count_only && !opts.files_without) {
             if (opts.only_matching && !opts.invert) {
-                for (const auto &p : pats) {
+                for (auto &p : pats) {
                     size_t pos = 0, ms = 0, ml = 0;
                     while (pos <= line.size()) {
                         bool ok = opts.fixed
                             ? fixed_find_match(line, p.raw, opts.ignore_case, opts.whole_word, opts.whole_line, pos, ms, ml)
-                            : regex_find_match(line, p.re, opts.whole_word, opts.whole_line, pos, ms, ml);
+                            : (p.re ? regex_find_match(line, *p.re, opts.whole_word, opts.whole_line, pos, ms, ml, opts.quiet, any_error) : false);
                         if (!ok) break;
                         grep_print_prefix(label, show_name, line_no, opts.line_number);
-                        std::cout << line.substr(ms, ml) << "\n";
-                        pos = (ml > 0) ? (ms + ml) : (ms + 1);
+                        std::cout.write(line.data() + ms, static_cast<std::streamsize>(ml));
+                        std::cout << "\n";
+                        pos = (ml > 0) ? (ms + ml) : (ms + 1U);
                     }
                 }
             } else {
                 grep_print_prefix(label, show_name, line_no, opts.line_number);
-                std::cout << line << "\n";
+                std::cout.write(line.data(), static_cast<std::streamsize>(line.size()));
+                std::cout << "\n";
             }
         }
 
@@ -239,10 +424,10 @@ int grep_stream(std::istream &in, const std::string &label, bool show_name,
 }
 
 void grep_walk_path(const std::string &path, bool show_name,
-                    const std::vector<CompiledPattern> &pats, const GrepOpts &opts,
+                    std::vector<CompiledPattern> &pats, const GrepOpts &opts,
                     bool &any_match, bool &any_error) {
     if (path == "-") {
-        if (grep_stream(std::cin, "(standard input)", show_name, pats, opts)) {
+        if (grep_stream(std::cin, "(standard input)", show_name, pats, opts, any_error)) {
             any_match = true;
         }
         return;
@@ -290,7 +475,7 @@ void grep_walk_path(const std::string &path, bool show_name,
         return;
     }
 
-    std::ifstream ifs(path);
+    std::ifstream ifs(path, std::ios::binary);
     if (!ifs.is_open()) {
         if (!opts.quiet) {
             std::cerr << "omnivault grep: " << path << ": " << std::strerror(errno) << "\n";
@@ -298,7 +483,7 @@ void grep_walk_path(const std::string &path, bool show_name,
         any_error = true;
         return;
     }
-    if (grep_stream(ifs, path, show_name, pats, opts)) {
+    if (grep_stream(ifs, path, show_name, pats, opts, any_error)) {
         any_match = true;
     }
 }
@@ -400,19 +585,24 @@ int applet_grep(int argc, char **argv, const char *prog) {
 
     std::vector<CompiledPattern> compiled;
     compiled.resize(opts.patterns.size());
-    int cflags = (opts.extended ? REG_EXTENDED : 0) | (opts.ignore_case ? REG_ICASE : 0);
+
+    bool need_offsets = opts.only_matching || opts.whole_word || opts.whole_line;
 
     for (size_t i = 0; i < opts.patterns.size(); ++i) {
         compiled[i].raw = opts.patterns[i];
         if (!opts.fixed) {
-            int rc = regcomp(&compiled[i].re, compiled[i].raw.c_str(), cflags);
-            if (rc != 0) {
-                char errbuf[256];
-                regerror(rc, &compiled[i].re, errbuf, sizeof(errbuf));
-                std::cerr << "omnivault grep: regex error: " << errbuf << "\n";
-                for (size_t k = 0; k < i; ++k) {
-                    if (compiled[k].is_regex) regfree(&compiled[k].re);
-                }
+            std::string err_msg;
+            compiled[i].re = QuasarRegex::compile(
+                compiled[i].raw,
+                opts.extended,
+                opts.ignore_case,
+                !need_offsets,
+                opts.whole_line,
+                opts.whole_word && !opts.whole_line,
+                err_msg
+            );
+            if (!compiled[i].re) {
+                std::cerr << "omnivault grep: regex error: " << err_msg << "\n";
                 return 2;
             }
             compiled[i].is_regex = true;
@@ -427,7 +617,7 @@ int applet_grep(int argc, char **argv, const char *prog) {
             files.emplace_back(".");
         } else {
             bool show_name = opts.force_filename && !opts.no_filename;
-            if (grep_stream(std::cin, "(standard input)", show_name, compiled, opts)) {
+            if (grep_stream(std::cin, "(standard input)", show_name, compiled, opts, any_error)) {
                 any_match = true;
             }
         }
@@ -441,17 +631,13 @@ int applet_grep(int argc, char **argv, const char *prog) {
         }
     }
 
-    for (auto &c : compiled) {
-        if (c.is_regex) regfree(&c.re);
-    }
-
     if (opts.quiet && any_match) return 0;
     if (any_error) return 2;
     return any_match ? 0 : 1;
 }
 
 /* ========================================================================= */
-/* SED (POSIX <regex.h> stream editor)                                       */
+/* SED (Layer 0 Gen 2 Pike VM Stream Editor)                                 */
 /* ========================================================================= */
 
 enum class SedAddrKind {
@@ -462,10 +648,10 @@ enum class SedAddrKind {
 };
 
 struct SedAddr {
-    SedAddrKind kind = SedAddrKind::NONE;
-    unsigned long line_num = 0;
-    regex_t re;
-    bool has_re = false;
+    SedAddrKind                  kind = SedAddrKind::NONE;
+    unsigned long                line_num = 0;
+    std::unique_ptr<QuasarRegex> re;
+    bool                         has_re = false;
 };
 
 struct SedCmd {
@@ -478,13 +664,13 @@ struct SedCmd {
     char op = 0; /* 's', 'd', 'p', 'q', '=', 'y', 'a', 'i', 'c' */
 
     /* s/// payload */
-    regex_t s_re;
-    bool    s_has_re = false;
+    std::unique_ptr<QuasarRegex> s_re;
+    bool        s_has_re = false;
     std::string s_repl;
-    bool    s_global = false;
-    bool    s_print = false;
-    bool    s_icase = false;
-    int     s_nth = 1;
+    bool        s_global = false;
+    bool        s_print = false;
+    bool        s_icase = false;
+    int         s_nth = 1;
 
     /* y/// payload */
     std::string y_src;
@@ -493,15 +679,6 @@ struct SedCmd {
     /* a/i/c text */
     std::string text;
 };
-
-void sed_free_cmds(std::vector<SedCmd> &cmds) {
-    for (auto &c : cmds) {
-        if (c.addr1.has_re) regfree(&c.addr1.re);
-        if (c.addr2.has_re) regfree(&c.addr2.re);
-        if (c.s_has_re) regfree(&c.s_re);
-    }
-    cmds.clear();
-}
 
 bool sed_read_delimited(const std::string &s, size_t &pos, char delim, std::string &out) {
     out.clear();
@@ -530,9 +707,9 @@ bool sed_parse_addr(const std::string &s, size_t &pos, bool extended, SedAddr &a
     while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t')) pos++;
     if (pos >= s.size()) return false;
 
-    if (std::isdigit(static_cast<unsigned char>(s[pos]))) {
+    if (is_ascii_digit(static_cast<unsigned char>(s[pos]))) {
         unsigned long n = 0;
-        while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
+        while (pos < s.size() && is_ascii_digit(static_cast<unsigned char>(s[pos]))) {
             n = n * 10UL + static_cast<unsigned long>(s[pos++] - '0');
         }
         addr.kind = SedAddrKind::LINE;
@@ -557,12 +734,10 @@ bool sed_parse_addr(const std::string &s, size_t &pos, bool extended, SedAddr &a
             std::cerr << "omnivault sed: unterminated address regex\n";
             return false;
         }
-        int cflags = (extended ? REG_EXTENDED : 0) | REG_NOSUB;
-        int rc = regcomp(&addr.re, pat.c_str(), cflags);
-        if (rc != 0) {
-            char errbuf[256];
-            regerror(rc, &addr.re, errbuf, sizeof(errbuf));
-            std::cerr << "omnivault sed: address regex error: " << errbuf << "\n";
+        std::string err_msg;
+        addr.re = QuasarRegex::compile(pat, extended, false, true, false, false, err_msg);
+        if (!addr.re) {
+            std::cerr << "omnivault sed: address regex error: " << err_msg << "\n";
             return false;
         }
         addr.kind = SedAddrKind::REGEX;
@@ -592,7 +767,6 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
             if (pos < script.size() && script[pos] == ',') {
                 pos++;
                 if (!sed_parse_addr(script, pos, extended, cmd.addr2)) {
-                    if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
                     return false;
                 }
                 cmd.has_range = true;
@@ -606,8 +780,6 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
             while (pos < script.size() && (script[pos] == ' ' || script[pos] == '\t')) pos++;
         }
         if (pos >= script.size()) {
-            if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
-            if (cmd.addr2.has_re) regfree(&cmd.addr2.re);
             std::cerr << "omnivault sed: missing command\n";
             return false;
         }
@@ -618,8 +790,6 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
         if (op == 's') {
             if (pos >= script.size()) {
                 std::cerr << "omnivault sed: unterminated 's' command\n";
-                if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
-                if (cmd.addr2.has_re) regfree(&cmd.addr2.re);
                 return false;
             }
             char delim = script[pos++];
@@ -627,8 +797,6 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
             if (!sed_read_delimited(script, pos, delim, pat) ||
                 !sed_read_delimited(script, pos, delim, repl)) {
                 std::cerr << "omnivault sed: unterminated 's' command\n";
-                if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
-                if (cmd.addr2.has_re) regfree(&cmd.addr2.re);
                 return false;
             }
             cmd.s_repl = repl;
@@ -638,9 +806,9 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
                 if (f == 'g') cmd.s_global = true;
                 else if (f == 'p') cmd.s_print = true;
                 else if (f == 'i' || f == 'I') cmd.s_icase = true;
-                else if (std::isdigit(static_cast<unsigned char>(f))) {
+                else if (is_ascii_digit(static_cast<unsigned char>(f))) {
                     int num = f - '0';
-                    while (pos < script.size() && std::isdigit(static_cast<unsigned char>(script[pos]))) {
+                    while (pos < script.size() && is_ascii_digit(static_cast<unsigned char>(script[pos]))) {
                         num = num * 10 + (script[pos++] - '0');
                     }
                     cmd.s_nth = (num > 0) ? num : 1;
@@ -648,19 +816,13 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
                     continue;
                 } else {
                     std::cerr << "omnivault sed: unknown 's' flag '" << f << "'\n";
-                    if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
-                    if (cmd.addr2.has_re) regfree(&cmd.addr2.re);
                     return false;
                 }
             }
-            int cflags = (extended ? REG_EXTENDED : 0) | (cmd.s_icase ? REG_ICASE : 0);
-            int rc = regcomp(&cmd.s_re, pat.c_str(), cflags);
-            if (rc != 0) {
-                char errbuf[256];
-                regerror(rc, &cmd.s_re, errbuf, sizeof(errbuf));
-                std::cerr << "omnivault sed: regex error in 's': " << errbuf << "\n";
-                if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
-                if (cmd.addr2.has_re) regfree(&cmd.addr2.re);
+            std::string err_msg;
+            cmd.s_re = QuasarRegex::compile(pat, extended, cmd.s_icase, false, false, false, err_msg);
+            if (!cmd.s_re) {
+                std::cerr << "omnivault sed: regex error in 's': " << err_msg << "\n";
                 return false;
             }
             cmd.s_has_re = true;
@@ -687,33 +849,46 @@ bool sed_parse_script(const std::string &script, bool extended, std::vector<SedC
             /* No arguments */
         } else {
             std::cerr << "omnivault sed: unknown command '" << op << "'\n";
-            if (cmd.addr1.has_re) regfree(&cmd.addr1.re);
-            if (cmd.addr2.has_re) regfree(&cmd.addr2.re);
             return false;
         }
 
-        cmds.push_back(cmd);
+        cmds.push_back(std::move(cmd));
     }
     return true;
 }
 
-bool sed_addr_matches(const SedAddr &a, unsigned long line_no, bool is_last, const std::string &line) {
+bool sed_addr_matches(SedAddr &a, unsigned long line_no, bool is_last,
+                      const std::string &line, bool &any_error) {
     switch (a.kind) {
         case SedAddrKind::NONE:  return true;
         case SedAddrKind::LINE:  return line_no == a.line_num;
         case SedAddrKind::LAST:  return is_last;
-        case SedAddrKind::REGEX: return regexec(&a.re, line.c_str(), 0, nullptr, 0) == 0;
+        case SedAddrKind::REGEX: {
+            if (!a.re) return false;
+            int matched = 0;
+            utility_diag_t diag;
+            std::memset(&diag, 0, sizeof(diag));
+            utility_error_t rc = a.re->search(line, 0U, matched, nullptr, &diag);
+            if (rc != UTILITY_SUCCESS) {
+                std::cerr << "omnivault sed: address match error: "
+                          << ((diag.msg && diag.msg[0]) ? diag.msg : "Pike VM limit exceeded") << "\n";
+                any_error = true;
+                return false;
+            }
+            return matched != 0;
+        }
     }
     return false;
 }
 
-bool sed_cmd_applies(SedCmd &cmd, unsigned long line_no, bool is_last, const std::string &line) {
+bool sed_cmd_applies(SedCmd &cmd, unsigned long line_no, bool is_last,
+                     const std::string &line, bool &any_error) {
     bool active = false;
     if (!cmd.has_range) {
-        active = sed_addr_matches(cmd.addr1, line_no, is_last, line);
+        active = sed_addr_matches(cmd.addr1, line_no, is_last, line, any_error);
     } else {
         if (!cmd.in_range) {
-            if (sed_addr_matches(cmd.addr1, line_no, is_last, line)) {
+            if (sed_addr_matches(cmd.addr1, line_no, is_last, line, any_error)) {
                 active = true;
                 if (!(cmd.addr2.kind == SedAddrKind::LINE && cmd.addr2.line_num <= line_no)) {
                     cmd.in_range = true;
@@ -721,7 +896,7 @@ bool sed_cmd_applies(SedCmd &cmd, unsigned long line_no, bool is_last, const std
             }
         } else {
             active = true;
-            if (sed_addr_matches(cmd.addr2, line_no, is_last, line)) {
+            if (sed_addr_matches(cmd.addr2, line_no, is_last, line, any_error)) {
                 cmd.in_range = false;
             }
         }
@@ -730,20 +905,19 @@ bool sed_cmd_applies(SedCmd &cmd, unsigned long line_no, bool is_last, const std
 }
 
 void sed_append_replacement(std::string &out, const std::string &repl,
-                            const std::string &src, const regmatch_t pm[10]) {
+                            const utility_regex_match_t &rm) {
     for (size_t i = 0; i < repl.size(); ++i) {
         if (repl[i] == '&') {
-            if (pm[0].rm_so >= 0 && pm[0].rm_eo >= pm[0].rm_so) {
-                out.append(src, static_cast<size_t>(pm[0].rm_so),
-                           static_cast<size_t>(pm[0].rm_eo - pm[0].rm_so));
+            if (rm.present[0] && rm.groups[0].data != nullptr && rm.groups[0].len > 0U) {
+                out.append(rm.groups[0].data, rm.groups[0].len);
             }
         } else if (repl[i] == '\\' && i + 1 < repl.size()) {
             char nxt = repl[++i];
             if (nxt >= '1' && nxt <= '9') {
-                int idx = nxt - '0';
-                if (pm[idx].rm_so >= 0 && pm[idx].rm_eo >= pm[idx].rm_so) {
-                    out.append(src, static_cast<size_t>(pm[idx].rm_so),
-                               static_cast<size_t>(pm[idx].rm_eo - pm[idx].rm_so));
+                size_t idx = static_cast<size_t>(nxt - '0');
+                if (idx < rm.group_count && rm.present[idx] &&
+                    rm.groups[idx].data != nullptr && rm.groups[idx].len > 0U) {
+                    out.append(rm.groups[idx].data, rm.groups[idx].len);
                 }
             } else if (nxt == 'n') {
                 out.push_back('\n');
@@ -758,29 +932,49 @@ void sed_append_replacement(std::string &out, const std::string &repl,
     }
 }
 
-bool sed_apply_subst(const SedCmd &cmd, std::string &line) {
+bool sed_apply_subst(SedCmd &cmd, std::string &line, bool &any_error) {
+    if (!cmd.s_re) return false;
+
     std::string out;
     size_t pos = 0;
     int occurrence = 0;
     bool did_sub = false;
-    bool prev_was_empty = false;
+    bool last_was_nonempty = false;
+    size_t last_nonempty_end = 0;
 
     while (pos <= line.size()) {
-        regmatch_t pm[10];
-        for (int k = 0; k < 10; ++k) { pm[k].rm_so = -1; pm[k].rm_eo = -1; }
-        int eflags = (pos > 0) ? REG_NOTBOL : 0;
-        if (regexec(&cmd.s_re, line.c_str() + pos, 10, pm, eflags) != 0) {
+        int matched = 0;
+        utility_regex_match_t rm;
+        utility_diag_t diag;
+        std::memset(&rm, 0, sizeof(rm));
+        std::memset(&diag, 0, sizeof(diag));
+
+        utility_error_t rc = cmd.s_re->search(line, pos, matched, &rm, &diag);
+        if (rc != UTILITY_SUCCESS) {
+            std::cerr << "omnivault sed: substitution match error: "
+                      << ((diag.msg && diag.msg[0]) ? diag.msg : "Pike VM limit exceeded") << "\n";
+            any_error = true;
+            return false;
+        }
+        if (!matched || !rm.present[0]) {
             break;
         }
-        size_t rel_s = static_cast<size_t>(pm[0].rm_so);
-        size_t rel_e = static_cast<size_t>(pm[0].rm_eo);
-        size_t abs_s = pos + rel_s;
-        size_t abs_e = pos + rel_e;
 
-        if (prev_was_empty && rel_s == 0 && rel_e == 0) {
+        size_t abs_s = (rm.groups[0].data != nullptr)
+            ? static_cast<size_t>(rm.groups[0].data - line.data())
+            : pos;
+        size_t abs_e = abs_s + rm.groups[0].len;
+
+        /*
+         * POSIX/GNU sed global zero-length match rule:
+         * After a non-empty match ending at offset K, a zero-length match at
+         * the exact same offset K is skipped by emitting the byte at K and
+         * advancing one byte (e.g. s|a*|X|g on "aba" -> "XbX").
+         */
+        if (abs_s == abs_e && last_was_nonempty && abs_s == last_nonempty_end) {
             if (pos < line.size()) {
                 out.push_back(line[pos++]);
-                prev_was_empty = false;
+                last_was_nonempty = false;
                 continue;
             }
             break;
@@ -790,41 +984,52 @@ bool sed_apply_subst(const SedCmd &cmd, std::string &line) {
         bool should_replace = cmd.s_global ? (occurrence >= cmd.s_nth) : (occurrence == cmd.s_nth);
 
         if (should_replace) {
-            out.append(line, pos, rel_s);
-            regmatch_t abs_pm[10];
-            for (int k = 0; k < 10; ++k) {
-                if (pm[k].rm_so >= 0 && pm[k].rm_eo >= 0) {
-                    abs_pm[k].rm_so = static_cast<regoff_t>(pos) + pm[k].rm_so;
-                    abs_pm[k].rm_eo = static_cast<regoff_t>(pos) + pm[k].rm_eo;
-                } else {
-                    abs_pm[k].rm_so = -1;
-                    abs_pm[k].rm_eo = -1;
-                }
+            if (abs_s > pos) {
+                out.append(line, pos, abs_s - pos);
             }
-            sed_append_replacement(out, cmd.s_repl, line, abs_pm);
+            sed_append_replacement(out, cmd.s_repl, rm);
             did_sub = true;
             pos = abs_e;
-            prev_was_empty = (abs_s == abs_e);
-            if (!cmd.s_global) break;
-            if (prev_was_empty && pos == line.size()) break;
+
+            if (!cmd.s_global) {
+                break;
+            }
+            if (abs_s == abs_e) {
+                last_was_nonempty = false;
+                if (pos < line.size()) {
+                    out.push_back(line[pos++]);
+                } else {
+                    break;
+                }
+            } else {
+                last_was_nonempty = true;
+                last_nonempty_end = abs_e;
+            }
         } else {
-            size_t advance = (abs_e > pos) ? abs_e : (pos + 1);
+            size_t advance = (abs_e > pos) ? abs_e : (pos + 1U);
             if (advance > line.size()) advance = line.size();
-            out.append(line, pos, advance - pos);
+            if (advance > pos) {
+                out.append(line, pos, advance - pos);
+            }
             pos = advance;
-            prev_was_empty = false;
+            last_was_nonempty = false;
+            if (abs_s == abs_e && pos >= line.size()) {
+                break;
+            }
         }
     }
 
     if (did_sub) {
-        if (pos <= line.size()) out.append(line, pos, line.size() - pos);
+        if (pos < line.size()) {
+            out.append(line, pos, line.size() - pos);
+        }
         line.swap(out);
     }
     return did_sub;
 }
 
 void sed_run_stream(std::istream &in, std::ostream &out, std::vector<SedCmd> &cmds,
-                    bool quiet, unsigned long &line_no, bool &quit_now) {
+                    bool quiet, unsigned long &line_no, bool &quit_now, bool &any_error) {
     std::string cur, next;
     bool have_cur = static_cast<bool>(std::getline(in, cur));
     while (have_cur && !quit_now) {
@@ -836,19 +1041,24 @@ void sed_run_stream(std::istream &in, std::ostream &out, std::vector<SedCmd> &cm
         std::vector<std::string> append_queue;
 
         for (auto &cmd : cmds) {
-            if (!sed_cmd_applies(cmd, line_no, is_last, cur)) continue;
+            if (!sed_cmd_applies(cmd, line_no, is_last, cur, any_error)) continue;
 
             if (cmd.op == 's') {
-                if (sed_apply_subst(cmd, cur) && cmd.s_print) {
-                    out << cur << "\n";
+                if (sed_apply_subst(cmd, cur, any_error) && cmd.s_print) {
+                    out.write(cur.data(), static_cast<std::streamsize>(cur.size()));
+                    out << "\n";
                 }
             } else if (cmd.op == 'd') {
                 deleted = true;
                 break;
             } else if (cmd.op == 'p') {
-                out << cur << "\n";
+                out.write(cur.data(), static_cast<std::streamsize>(cur.size()));
+                out << "\n";
             } else if (cmd.op == 'q') {
-                if (!quiet) out << cur << "\n";
+                if (!quiet) {
+                    out.write(cur.data(), static_cast<std::streamsize>(cur.size()));
+                    out << "\n";
+                }
                 for (const auto &a : append_queue) out << a << "\n";
                 quit_now = true;
                 deleted = true;
@@ -872,7 +1082,8 @@ void sed_run_stream(std::istream &in, std::ostream &out, std::vector<SedCmd> &cm
         }
 
         if (!deleted && !quiet) {
-            out << cur << "\n";
+            out.write(cur.data(), static_cast<std::streamsize>(cur.size()));
+            out << "\n";
         }
         if (!quit_now) {
             for (const auto &a : append_queue) {
@@ -962,26 +1173,26 @@ int applet_sed(int argc, char **argv) {
     std::vector<SedCmd> cmds;
     for (const auto &sc : scripts) {
         if (!sed_parse_script(sc, extended, cmds)) {
-            sed_free_cmds(cmds);
             return 1;
         }
     }
 
     int status = 0;
+    bool any_error = false;
     if (files.empty()) {
         unsigned long line_no = 0;
         bool quit_now = false;
-        sed_run_stream(std::cin, std::cout, cmds, quiet, line_no, quit_now);
+        sed_run_stream(std::cin, std::cout, cmds, quiet, line_no, quit_now, any_error);
     } else if (in_place) {
         for (const auto &fpath : files) {
-            std::ifstream ifs(fpath);
+            std::ifstream ifs(fpath, std::ios::binary);
             if (!ifs.is_open()) {
                 std::cerr << "omnivault sed: " << fpath << ": " << std::strerror(errno) << "\n";
                 status = 1;
                 continue;
             }
             std::string tmp_path = fpath + ".omnised.tmp";
-            std::ofstream ofs(tmp_path);
+            std::ofstream ofs(tmp_path, std::ios::binary);
             if (!ofs.is_open()) {
                 std::cerr << "omnivault sed: cannot create temp file '" << tmp_path << "'\n";
                 status = 1;
@@ -990,7 +1201,7 @@ int applet_sed(int argc, char **argv) {
             for (auto &c : cmds) c.in_range = false;
             unsigned long line_no = 0;
             bool quit_now = false;
-            sed_run_stream(ifs, ofs, cmds, quiet, line_no, quit_now);
+            sed_run_stream(ifs, ofs, cmds, quiet, line_no, quit_now, any_error);
             ifs.close();
             ofs.close();
 
@@ -1010,20 +1221,20 @@ int applet_sed(int argc, char **argv) {
         for (const auto &fpath : files) {
             if (quit_now) break;
             if (fpath == "-") {
-                sed_run_stream(std::cin, std::cout, cmds, quiet, line_no, quit_now);
+                sed_run_stream(std::cin, std::cout, cmds, quiet, line_no, quit_now, any_error);
                 continue;
             }
-            std::ifstream ifs(fpath);
+            std::ifstream ifs(fpath, std::ios::binary);
             if (!ifs.is_open()) {
                 std::cerr << "omnivault sed: " << fpath << ": " << std::strerror(errno) << "\n";
                 status = 1;
                 continue;
             }
-            sed_run_stream(ifs, std::cout, cmds, quiet, line_no, quit_now);
+            sed_run_stream(ifs, std::cout, cmds, quiet, line_no, quit_now, any_error);
         }
     }
 
-    sed_free_cmds(cmds);
+    if (any_error) status = 1;
     return status;
 }
 

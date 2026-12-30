@@ -22,31 +22,62 @@ DESTDIR    ?=
 
 TLS_DRIVER_SRC := $(if $(filter 1,$(TLS_HYBRID)),utility_tls13_hybrid.c,utility_tls13.c)
 
+# --- DUAL TOOLCHAIN AUTO-DETECTION (GCC DEFAULT <-> CLANG NOS) ---
 ifeq ($(TOOLCHAIN),auto)
-  ifneq ($(shell command -v clang 2>/dev/null),)
-    EFFECTIVE_TOOLCHAIN := clang
+  ifneq ($(filter undefined default,$(origin CC)),)
+    ifneq ($(shell command -v gcc 2>/dev/null),)
+      EFFECTIVE_TOOLCHAIN := gcc
+    else ifneq ($(shell command -v clang 2>/dev/null),)
+      EFFECTIVE_TOOLCHAIN := clang
+    else
+      EFFECTIVE_TOOLCHAIN := gcc
+    endif
   else
-    EFFECTIVE_TOOLCHAIN := gcc
+    ifneq ($(findstring clang,$(CC))$(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
+      EFFECTIVE_TOOLCHAIN := clang
+    else
+      EFFECTIVE_TOOLCHAIN := gcc
+    endif
   endif
 else
   EFFECTIVE_TOOLCHAIN := $(TOOLCHAIN)
 endif
 
 ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
-  CC     ?= clang
-  CXX    ?= clang++
+  ifneq ($(filter undefined default,$(origin CC)),)
+    CC := clang
+  else ifeq ($(TOOLCHAIN),clang)
+    CC := clang
+  endif
+  ifneq ($(filter undefined default,$(origin CXX)),)
+    CXX := clang++
+  else ifeq ($(TOOLCHAIN),clang)
+    CXX := clang++
+  endif
   AR     := $(if $(shell command -v llvm-ar 2>/dev/null),llvm-ar,ar)
   RANLIB := $(if $(shell command -v llvm-ranlib 2>/dev/null),llvm-ranlib,ranlib)
 else
-  CC     ?= gcc
-  CXX    ?= g++
+  ifneq ($(filter undefined default,$(origin CC)),)
+    CC := gcc
+  else ifeq ($(TOOLCHAIN),gcc)
+    CC := gcc
+  endif
+  ifneq ($(filter undefined default,$(origin CXX)),)
+    CXX := g++
+  else ifeq ($(TOOLCHAIN),gcc)
+    CXX := g++
+  endif
   AR     := $(if $(shell command -v gcc-ar 2>/dev/null),gcc-ar,ar)
   RANLIB := $(if $(shell command -v gcc-ranlib 2>/dev/null),gcc-ranlib,ranlib)
 endif
 
 ifeq ($(STATIC),1)
   CC           := musl-gcc
-  CXX          := g++ --target=x86_64-linux-musl
+  ifeq ($(EFFECTIVE_TOOLCHAIN),clang)
+    CXX        := clang++ --target=x86_64-linux-musl
+  else
+    CXX        := g++
+  endif
   STATIC_FLAGS := -static
 else
   STATIC_FLAGS :=
@@ -75,13 +106,13 @@ INC_DIR     = $(INSTALL_DIR)/include
 LAYER0_NAMES = \
 	utility_config.c utility_state.c utility_stream.c utility_http_fsm.c utility_net.c \
 	utility_h2.c utility_h3.c utility_cpio.c \
-	utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c \
+	utility_tri_pkg.c utility_tri_pkg_deb.c utility_tri_pkg_rpm.c utility_tri_pkg_alpm.c utility_resolver.c utility_psychic.c \
 	utility_security.c utility_slice.c utility_arena.c utility_lexer.c utility_expr.c utility_regex.c utility_diff.c utility_keccak.c utility_mlkem768.c $(TLS_DRIVER_SRC) \
 	utility_digestion.c utility_defensive.c utility_host.c utility_antimatter.c \
 	utility_deflate.c utility_xz.c utility_zstd.c \
 	utility_truematter.c utility_rawmatter.c utility_neomatter.c utility_voidmatter.c \
 	utility_mirrormatter.c utility_spinmatter.c utility_darkmatter.c utility_fluxmatter.c \
-	utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c
+	utility_oddmatter.c utility_submatter.c utility_exomatter.c utility_nullmatter.c utility_cmd.c
 
 LAYER0_OBJS = $(LAYER0_NAMES:.c=.el0.o)
 
@@ -143,17 +174,19 @@ $(TARGET_ECHELON): $(TARGET_LIB) $(ECHELON_C_OBJS) $(ECHELON_CXX_OBJS)
 echelon: $(TARGET_ECHELON)
 echelon-standalone: $(TARGET_ECHELON)
 
-test-titan-dag: $(TARGET_LIB) omni_spawn.c omni_titan.cc test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
+TEST_DIR ?= ztestsuite
+
+test-titan-dag: $(TARGET_LIB) omni_spawn.c omni_titan.cc $(TEST_DIR)/test_titan_dag.cc omni_echelon_shm.h omni_echelon_branding.h
 	@mkdir -p $(BIN_DIR)
 	@printf "$(C_GOLD)$(C_BOLD)==> Building & running Titan DAG / FSM / A-B SHM unit test suite...$(C_RESET)\n"
 	@$(CC) -std=c89 -Wall -Wextra -Wpedantic -D_GNU_SOURCE -D_XOPEN_SOURCE=700 $(INC_FLAGS) -c omni_spawn.c -o omni_spawn.echtest.o
-	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 $(INC_FLAGS) test_titan_dag.cc omni_spawn.echtest.o $(TARGET_LIB) -pthread -o $(BIN_DIR)/test_titan_dag
+	@$(CXX) -std=c++20 -Wall -Wextra -fno-exceptions -fno-rtti -DECHELON_UNIT_TEST -O2 $(INC_FLAGS) $(TEST_DIR)/test_titan_dag.cc omni_spawn.echtest.o $(TARGET_LIB) -pthread -o $(BIN_DIR)/test_titan_dag
 	@$(BIN_DIR)/test_titan_dag
 	@rm -f $(BIN_DIR)/test_titan_dag omni_spawn.echtest.o
 
-test-precise-failure: $(TARGET_ECHELON) test_precise_failure.sh
+test-precise-failure: $(TARGET_ECHELON) $(TEST_DIR)/test_precise_failure.sh
 	@printf "$(C_YELLOW)$(C_BOLD)==> Running Echelon Precise Failure fault-injection suite (PF-01 .. PF-08)...$(C_RESET)\n"
-	@bash ./test_precise_failure.sh
+	@bash $(TEST_DIR)/test_precise_failure.sh
 
 clean:
 	@printf "$(C_YELLOW)==> [Echelon] Cleaning object files and stray root binaries...$(C_RESET)\n"

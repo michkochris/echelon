@@ -85,6 +85,7 @@ int  omni_complete_line(const char *comp_line, size_t comp_point, FILE *out);
 void omni_print_completion_script(const char *tool_name, FILE *out);
 int  omni_cli_query_line(const char *cmdline, omni_complete_cb cb, void *ctx);
 int  omni_cli_query_bins(const char *prefix, omni_complete_cb cb, void *ctx);
+int  omni_handle_applet_meta(const char *applet_name, int argc, char **argv, int standalone_mode);
 
 #ifdef __cplusplus
 }

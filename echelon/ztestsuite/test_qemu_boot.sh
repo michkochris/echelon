@@ -6,9 +6,10 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$ROOT_DIR"
 
-BUILD_DIR="$SCRIPT_DIR/build_qemu"
+BUILD_DIR="$ROOT_DIR/build_qemu"
 INITRAMFS_DIR="$BUILD_DIR/initramfs"
 LOG_FILE="$BUILD_DIR/qemu_boot.log"
 
