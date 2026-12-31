@@ -1,0 +1,18 @@
+# ==============================================================================
+# echelon — Shell PATH Helper
+# ==============================================================================
+# Usage (current shell):   source ./bashrc
+# Usage (permanent):       echo "source $(pwd)/bashrc" >> ~/.bashrc
+# ==============================================================================
+
+_echelon_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+_echelon_sbin_dir="${_echelon_repo_dir}/_install/sbin"
+
+if [ -d "${_echelon_sbin_dir}" ]; then
+    case ":${PATH}:" in
+        *":${_echelon_sbin_dir}:"*) ;;
+        *) export PATH="${_echelon_sbin_dir}:${PATH}" ;;
+    esac
+fi
+
+unset _echelon_repo_dir _echelon_sbin_dir
