@@ -1,0 +1,122 @@
+<svg width="100%" viewBox="0 0 900 676" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Echelon /INIT echctl pulse 10 Live Telemetry and CLI Usage">
+  <defs>
+    <linearGradient id="echu-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111318" />
+      <stop offset="55%" stop-color="#161922" />
+      <stop offset="100%" stop-color="#1b1710" />
+    </linearGradient>
+    <linearGradient id="echu-border" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#92400e" />
+      <stop offset="35%" stop-color="#f59e0b" />
+      <stop offset="65%" stop-color="#facc15" />
+      <stop offset="100%" stop-color="#92400e" />
+    </linearGradient>
+    <linearGradient id="echu-header" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1c1917" />
+      <stop offset="55%" stop-color="#231c12" />
+      <stop offset="100%" stop-color="#1c1917" />
+    </linearGradient>
+    <linearGradient id="echu-gold-bar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#facc15" />
+      <stop offset="50%" stop-color="#f97316" />
+      <stop offset="100%" stop-color="#78350f" />
+    </linearGradient>
+    <radialGradient id="echu-planet-wm" cx="38%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="50%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </radialGradient>
+  </defs>
+
+  <rect x="1.5" y="1.5" width="897" height="673" rx="10" fill="url(#echu-bg)" stroke="url(#echu-border)" stroke-width="2" />
+
+  <!-- Terminal Window Header -->
+  <path d="M 11.5 2.5 H 888.5 Q 897.5 2.5 897.5 11.5 V 38 H 2.5 V 11.5 Q 2.5 2.5 11.5 2.5 Z" fill="url(#echu-header)" />
+  <line x1="2.5" y1="38" x2="897.5" y2="38" stroke="#78350f" stroke-width="1" />
+
+  <circle cx="24" cy="20" r="4.5" fill="#78716c" />
+  <circle cx="42" cy="20" r="4.5" fill="#f97316" />
+  <circle cx="60" cy="20" r="4.5" fill="#facc15" />
+  <text x="82" y="24" fill="#fde68a" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13">$ echctl pulse 10</text>
+  <text x="874" y="24" text-anchor="end" fill="#f59e0b" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="bold" letter-spacing="1">LAYER 4 · SOLARUS PID 1 + TITAN DAG</text>
+
+  <!-- Subtle Ringed Planet Watermark -->
+  <g transform="translate(695, 430) scale(5.4)" opacity="0.09">
+    <path d="M 5.2 19.8 A 12.2 4.2 -24 0 1 26.8 12.2" fill="none" stroke="#f59e0b" stroke-width="2" />
+    <circle cx="16" cy="16" r="7.2" fill="url(#echu-planet-wm)" />
+    <path d="M 26.8 12.2 A 12.2 4.2 -24 0 1 5.2 19.8" fill="none" stroke="#facc15" stroke-width="2.2" />
+  </g>
+
+  <!-- Column-0 Title Line with Ringed Planet Emblem -->
+  <g transform="translate(32, 54) scale(0.72)">
+    <path d="M 5.2 19.8 A 12.2 4.2 -24 0 1 26.8 12.2" fill="none" stroke="#d97706" stroke-width="2.2" />
+    <circle cx="16" cy="16" r="7.2" fill="url(#echu-planet-wm)" stroke="#b45309" stroke-width="1" />
+    <path d="M 26.8 12.2 A 12.2 4.2 -24 0 1 5.2 19.8" fill="none" stroke="#facc15" stroke-width="2.4" />
+  </g>
+  <text x="64" y="71" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="15.5" font-weight="bold">Echelon /INIT — Live Zero-/proc Supervisor Pulse (10s Soak)</text>
+
+  <!-- Live Pulse Wave & Cycle Progress Bar -->
+  <text x="36" y="100" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.5" xml:space="preserve">
+    <tspan fill="#fb923c" font-weight="bold">  PULSE ~^~ </tspan><tspan fill="#a8a29e"> shm_gen=</tspan><tspan fill="#fef3c7">42</tspan><tspan fill="#a8a29e">  ready=</tspan><tspan fill="#fbbf24" font-weight="bold">6/6</tspan><tspan fill="#a8a29e">  alerts=</tspan><tspan fill="#facc15" font-weight="bold">0</tspan><tspan fill="#a8a29e">  [</tspan><tspan fill="#f97316" font-weight="bold">==============</tspan><tspan fill="#57534e">----------</tspan><tspan fill="#a8a29e">] </tspan><tspan fill="#fde047" font-weight="bold">4s left</tspan>
+  </text>
+
+  <line x1="36" y1="116" x2="864" y2="116" stroke="url(#echu-gold-bar)" stroke-width="1.5" />
+
+  <!-- Table Header -->
+  <text x="36" y="138" fill="#a8a29e" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13" xml:space="preserve">   BADGE  UNIT                  STATE      PID      RST  BOOT     WATCHDOG</text>
+
+  <!-- Supervised Unit Rows (Gold [ + ] Nominal / Orange [ * ] Active / Yellow [ ! ] Alert) -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.2" xml:space="preserve">
+    <text x="36" y="164"><tspan fill="#fbbf24" font-weight="bold">  [ + ]</tspan><tspan fill="#fef3c7">  solarus-floor         </tspan><tspan fill="#fbbf24">READY    </tspan><tspan fill="#e7e5e4">  1      </tspan><tspan fill="#a8a29e">  0  </tspan><tspan fill="#fde047">2ms    </tspan><tspan fill="#fbbf24">  nominal (epoll)</tspan></text>
+    <text x="36" y="188"><tspan fill="#fbbf24" font-weight="bold">  [ + ]</tspan><tspan fill="#fef3c7">  titan-supervisor      </tspan><tspan fill="#fbbf24">READY    </tspan><tspan fill="#e7e5e4">  42     </tspan><tspan fill="#a8a29e">  0  </tspan><tspan fill="#fde047">6ms    </tspan><tspan fill="#fbbf24">  nominal (shm v2)</tspan></text>
+    <text x="36" y="212"><tspan fill="#fb923c" font-weight="bold">  [ * ]</tspan><tspan fill="#fef3c7">  netlink-hotplug       </tspan><tspan fill="#fb923c">ACTIVE   </tspan><tspan fill="#e7e5e4">  67     </tspan><tspan fill="#a8a29e">  0  </tspan><tspan fill="#fde047">11ms   </tspan><tspan fill="#fb923c">  beat 420ms / 5000ms</tspan></text>
+    <text x="36" y="236"><tspan fill="#fbbf24" font-weight="bold">  [ + ]</tspan><tspan fill="#fef3c7">  dbus-broker           </tspan><tspan fill="#fbbf24">READY    </tspan><tspan fill="#e7e5e4">  94     </tspan><tspan fill="#a8a29e">  0  </tspan><tspan fill="#fde047">18ms   </tspan><tspan fill="#fbbf24">  nominal (pidfd)</tspan></text>
+    <text x="36" y="260"><tspan fill="#fb923c" font-weight="bold">  [ * ]</tspan><tspan fill="#fef3c7">  sshd-socket           </tspan><tspan fill="#fb923c">ACTIVE   </tspan><tspan fill="#e7e5e4">  118    </tspan><tspan fill="#a8a29e">  0  </tspan><tspan fill="#fde047">24ms   </tspan><tspan fill="#fb923c">  beat 910ms / 5000ms</tspan></text>
+    <text x="36" y="284"><tspan fill="#fbbf24" font-weight="bold">  [ + ]</tspan><tspan fill="#fef3c7">  getty-tty1            </tspan><tspan fill="#fbbf24">READY    </tspan><tspan fill="#e7e5e4">  131    </tspan><tspan fill="#a8a29e">  0  </tspan><tspan fill="#fde047">29ms   </tspan><tspan fill="#fbbf24">  nominal (cgroup2)</tspan></text>
+  </g>
+
+  <!-- Nominal Sign-off -->
+  <line x1="36" y1="304" x2="864" y2="304" stroke="#44403c" stroke-width="1" />
+  <g transform="translate(32, 314) scale(0.68)">
+    <path d="M 5.2 19.8 A 12.2 4.2 -24 0 1 26.8 12.2" fill="none" stroke="#d97706" stroke-width="2.2" />
+    <circle cx="16" cy="16" r="7.2" fill="url(#echu-planet-wm)" stroke="#b45309" stroke-width="1" />
+    <path d="M 26.8 12.2 A 12.2 4.2 -24 0 1 5.2 19.8" fill="none" stroke="#facc15" stroke-width="2.4" />
+  </g>
+  <text x="62" y="330" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.2" font-weight="bold">Pulse complete: 10s soak passed · 0 alerts · 0 zombie leaks · auto-exit 0</text>
+
+  <!-- Divider to CLI Usage -->
+  <line x1="36" y1="354" x2="864" y2="354" stroke="url(#echu-gold-bar)" stroke-width="2" />
+
+  <text x="36" y="384" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="14.5">
+    <tspan fill="#fef3c7" font-weight="bold">Usage:</tspan><tspan fill="#fbbf24" font-weight="bold"> echelon</tspan><tspan fill="#d6d3d1"> &lt;command&gt; [args...]   |   </tspan><tspan fill="#fb923c" font-weight="bold">echctl</tspan><tspan fill="#d6d3d1"> &lt;list|status|hud|pulse|blame|tree&gt;</tspan>
+  </text>
+
+  <text x="36" y="418" fill="#facc15" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.5" font-weight="bold">Supervisor &amp; Live Telemetry Commands:</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.2">
+    <text x="52" y="444" fill="#fbbf24" font-weight="bold">pulse [sec]</text>
+    <text x="276" y="444" fill="#e7e5e4">Timed yellow/gold process-life &amp; cycle soak (e.g. `echctl pulse 10`, auto-exits)</text>
+
+    <text x="52" y="468" fill="#fbbf24" font-weight="bold">hud [--shm &lt;path&gt;]</text>
+    <text x="276" y="468" fill="#e7e5e4">Live zero-/proc interactive TUI dashboard reading /run/echelon/state.shm v2</text>
+
+    <text x="52" y="492" fill="#fbbf24" font-weight="bold">list | status &lt;unit&gt;</text>
+    <text x="276" y="492" fill="#e7e5e4">Show all supervised units, watchdog health, PIDs, restarts, and cgroup2 limits</text>
+
+    <text x="52" y="516" fill="#fbbf24" font-weight="bold">start|stop|restart|reload</text>
+    <text x="276" y="516" fill="#e7e5e4">Control service lifecycle over zero-heap AF_UNIX SOCK_SEQPACKET (OMNI-SPEECH)</text>
+
+    <text x="52" y="540" fill="#fbbf24" font-weight="bold">blame | tree</text>
+    <text x="276" y="540" fill="#e7e5e4">Boot critical-path timing (slowest first) &amp; Kahn DAG wave / cycle diagnostics</text>
+  </g>
+
+  <text x="36" y="578" fill="#facc15" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.5" font-weight="bold">PID 1 Metal Floor &amp; Daemon Entrypoints:</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, &#39;DejaVu Sans Mono&#39;, &#39;Liberation Mono&#39;, monospace" font-size="13.2">
+    <text x="52" y="604" fill="#fb923c" font-weight="bold">init | halt | poweroff | reboot</text>
+    <text x="342" y="604" fill="#e7e5e4">Tier 1 Solarus C89 PID 1 metal floor &amp; 4-stage self-healing fallback</text>
+
+    <text x="52" y="628" fill="#fb923c" font-weight="bold">echelond [--recover] | --version</text>
+    <text x="342" y="628" fill="#e7e5e4">Tier 2 Titan C++20 DAG supervisor with A/B state.shm recovery</text>
+  </g>
+
+  <line x1="20" y1="654" x2="880" y2="654" stroke="#57534e" stroke-opacity="0.6" stroke-width="1" />
+</svg>

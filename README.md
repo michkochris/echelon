@@ -1,23 +1,34 @@
-# 🪐 Echelon Init System
+# <img src="./docs/echelon-icon.svg" width="32" height="32" align="absmiddle" alt="Echelon" /> Echelon — Linux Systems `/INIT`
 
-> **Solarus (ANSI C89 PID 1 Metal Floor) + Titan (C++20 DAG Service Supervisor)**  
-> *A high-reliability, zero-heap, zero-dependency Linux initialization system and daemon supervisor.*
+[![Layer: PID 1 /INIT](https://img.shields.io/badge/Layer%204-PID%201%20%2FINIT-f59e0b?style=flat-square&labelColor=f1f5f9)](https://github.com/michkochris/echelon)
+[![Solarus: ANSI C89 Zero-Heap](https://img.shields.io/badge/Solarus-ANSI%20C89%20Zero--Heap-d97706?style=flat-square&labelColor=f1f5f9)](https://en.wikipedia.org/wiki/ANSI_C)
+[![Titan: C++20 DAG](https://img.shields.io/badge/Titan-C%2B%2B20%20DAG-ea580c?style=flat-square&labelColor=f1f5f9)](https://github.com/michkochris/echelon)
+[![Dependencies: Zero](https://img.shields.io/badge/Dependencies-Zero-94a3b8?style=flat-square&labelColor=f1f5f9)](#build--installation)
+[![License: GPLv3 Platinum Shield](https://img.shields.io/badge/License-GPLv3%20Platinum%20Shield-b45309?style=flat-square&labelColor=f1f5f9)](https://www.gnu.org/licenses/gpl-3.0)
+
+> [!TIP]
+> `BUILD STATE:` `STEADY STABLE`  
+> `STATUS:` `[████████████████] 100%` `PROGRESS: Solarus + Titan Live`
+> ```text
+> [!] Layer 4 Sovereign /INIT — Solarus (ANSI C89 PID 1) + Titan (C++20 DAG Supervisor)
+> ```
+> 🍃 Zero-heap, zero-`stdio`, zero-dependency Linux initialization & service supervision...
+
+**Echelon** decouples Linux system initialization (`/INIT`) from service supervision by dividing responsibilities into two isolated tiers connected over a zero-heap `AF_UNIX` `SOCK_SEQPACKET` IPC bus (**OMNI-SPEECH**), with live zero-`/proc` telemetry (`echctl hud` & timed `echctl pulse`) backed by A/B ping-pong shared memory (`/run/echelon/state.shm` v2).
 
 ---
 
-## 🏛️ Architecture Overview
+## <img src="./docs/echelon-icon.svg" width="32" height="32" align="absmiddle" alt="Echelon" /> Architecture Overview
 
-Echelon decouples Linux system initialization (`/INIT`) from service supervision by dividing responsibilities into two distinct, isolated tiers connected over a zero-heap `AF_UNIX` `SOCK_SEQPACKET` IPC bus (**OMNI-SPEECH**):
-
-```
+```text
                        ┌─────────────────────────────────────────┐
                        │               LINUX KERNEL              │
                        └────────────────────┬────────────────────┘
                                             │ PID 1 Boot
                                             ▼
                        ┌─────────────────────────────────────────┐
-                       │          SOLARUS (Tier 1 Floor)         │
-                       │           omni_solaris.c (C89)          │
+                       │         SOLARUS (Tier 1 Floor)          │
+                       │         omnivault_solaris.c (C89)       │
                        │  * Zero Heap (malloc-free)              │
                        │  * Zero stdio (raw POSIX read/write)    │
                        │  * signalfd + epoll Event Pump          │
@@ -28,21 +39,99 @@ Echelon decouples Linux system initialization (`/INIT`) from service supervision
                                             ▼
                        ┌─────────────────────────────────────────┐
                        │          TITAN (Tier 2 Supervisor)      │
-                       │            omni_titan.cc (C++20)        │
+                       │         omnivault_titan.cc (C++20)      │
                        │  * Parallel DAG Service Supervision     │
                        │  * Service State Machine (*.svc)        │
                        │  * pidfd & timerfd Readiness Tracking   │
-                       │  * Control Socket & UNIX IPC Server     │
+                       │  * Zero-/proc SHM Telemetry (hud/pulse) │
                        └─────────────────────────────────────────┘
 ```
 
 ---
 
-## 🔌 Polyglot FFI & Developer Integration (`omnivault.h`)
+## <img src="./docs/echelon-icon.svg" width="32" height="32" align="absmiddle" alt="Echelon" /> Build & Installation
 
-Echelon exports a clean C89 / C99 ABI via `_install/include/omnivault.h` and libraries (`libarchutils.a`, `libarchutils.so`), enabling C, C++, Python, and Rust developers to embed rescue utilities and tri-distro package engines directly in-memory.
+### Host System Requirements (Debian / Kali)
+Run inside `echelon/` before building (each dependency script automatically runs `./version.sh` to verify your host toolchain):
 
-### 💻 1. C / C++ Integration Example
+```sh
+cd echelon
+
+./basic_depends.sh    # Standard GNU/Linux GCC/G++ toolchain + core build tools
+./clang_depends.sh    # Optional: Clang / LLVM + lld toolchain
+./musl_depends.sh     # Optional: Static musl libc (musl-gcc) toolchain
+./version.sh          # Check host toolchain & C89/C++20 compiler sanity
+```
+
+### Build & Stage
+All build artifacts stage cleanly inside `_install/` with zero symlinks.
+
+```sh
+# Build full Echelon init suite & Layer 0 libraries (staged under _install/)
+make all -j4
+
+# Build statically linked musl PID 1 init binary
+make musl-all
+
+# Clean object files or deep-clean _install/
+make clean
+make clean-all
+```
+
+### Staging Layout (`_install/`):
+- **`_install/sbin/init`**: PID 1 Init & Titan Supervisor executable.
+- **`_install/bin/`**: Standalone executables (`echelon`, `echelond`, `echctl`, `arch-utils`, `service`).
+- **`_install/lib/`**: `libarchutils.a` & `libarchutils.so`.
+- **`_install/include/omnivault.h`**: Umbrella C89 / C99 ABI header.
+
+---
+
+## <img src="./docs/echelon-icon.svg" width="32" height="32" align="absmiddle" alt="Echelon" /> Usage
+
+![Echelon CLI and Pulse Usage](./docs/echelon-usage-logo.svg)
+
+Echelon acts as PID 1 (`/init`, `halt`, `poweroff`, `reboot`), the `echelond` supervisor daemon, and the `echctl` operator CLI — including `echctl pulse [sec]`, a timed yellow/gold zero-`/proc` process-life & cycle monitor that runs a live soak window (e.g. 10 seconds) and exits cleanly with a nominal summary.
+
+```sh
+# Timed 10-second live process-life & cycle monitor (auto-exits on completion)
+echctl pulse 10
+
+# Interactive live zero-/proc supervisor dashboard
+echctl hud
+
+# Unit status, critical-path boot blame, and Kahn DAG wave tree
+echctl list
+echctl status sshd-socket
+echctl blame
+echctl tree
+
+# Lifecycle control & supervisor recovery
+echctl restart dbus-broker
+echelond --recover
+echelon --version
+```
+
+---
+
+## ⚡ Binary Autocomplete
+
+`echelon` includes a ready-to-source `bashrc` helper inside `echelon/` that puts `_install/bin` on your `PATH`:
+
+```sh
+# Instant setup in the current shell (from echelon/)
+source ./bashrc
+
+# Persist across new terminals
+echo "source $(pwd)/bashrc" >> ~/.bashrc
+```
+
+---
+
+## <img src="./docs/echelon-icon.svg" width="32" height="32" align="absmiddle" alt="Echelon" /> Polyglot FFI & Developer Integration (`omnivault.h`)
+
+Echelon exports a clean C89 / C99 ABI via `_install/include/omnivault.h` and libraries (`libarchutils.a`, `libarchutils.so`), enabling C, C++, Python, and Rust developers to embed rescue utilities directly in-memory.
+
+### 1. C / C++ Integration Example
 
 ```c
 #include <stdio.h>
@@ -53,17 +142,15 @@ int main(int argc, char **argv) {
     char *grep_args[] = { "grep", "-n", "Echelon", "README.md" };
     int status;
 
-    /* Initialize library subsystems */
     omni_library_init();
     printf("Echelon / Arch-Utils Runtime: %s\n", omni_get_version());
 
-    /* Dispatch applets in-memory */
     status = omni_dispatch_call("grep", 4, grep_args);
     return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
-### 🐍 2. Python Polyglot FFI (`ctypes`) Example
+### 2. Python Polyglot FFI (`ctypes`) Example
 
 ```python
 import ctypes
@@ -79,75 +166,13 @@ echelon.omni_dispatch_call.restype = ctypes.c_int
 
 echelon.omni_library_init()
 print(f"Loaded: {echelon.omni_get_version().decode('utf-8')}")
-
-def run_applet(name, args):
-    cmd_args = [name.encode('utf-8')] + [a.encode('utf-8') for a in args]
-    argv_type = ctypes.c_char_p * (len(cmd_args) + 1)
-    argv = argv_type(*cmd_args, None)
-    return echelon.omni_dispatch_call(name.encode('utf-8'), len(cmd_args), argv)
-
-run_applet("md5sum", ["README.md"])
-```
-
-### 🦀 3. Rust FFI Integration Example
-
-```rust
-use std::ffi::CString;
-use std::os::raw::{c_char, c_int};
-
-#[link(name = "archutils")]
-extern "C" {
-    fn omni_library_init() -> c_int;
-    fn omni_get_version() -> *const c_char;
-    fn omni_dispatch_call(applet: *const c_char, argc: c_int, argv: *const *const c_char) -> c_int;
-}
-
-pub fn dispatch(applet: &str, args: &[&str]) -> i32 {
-    unsafe {
-        omni_library_init();
-        let c_applet = CString::new(applet).unwrap();
-        let mut c_args: Vec<CString> = vec![c_applet.clone()];
-        for arg in args {
-            c_args.push(CString::new(*arg).unwrap());
-        }
-        let argv: Vec<*const c_char> = c_args.iter().map(|s| s.as_ptr()).chain(std::iter::once(std::ptr::null())).collect();
-        omni_dispatch_call(c_applet.as_ptr(), (argv.len() - 1) as c_int, argv.as_ptr())
-    }
-}
-
-fn main() {
-    dispatch("sha256sum", &["README.md"]);
-}
 ```
 
 ---
 
-## 🛠️ Build & Installation
+## <img src="./docs/echelon-icon.svg" width="32" height="32" align="absmiddle" alt="Echelon" /> Architectural Guardrails & Rules
 
-Echelon provides a clean, staged build system outputting to `_install/`:
-
-```bash
-cd echelon_init
-
-# Build full init suite & master libraries (staged under _install/):
-make all -j4
-
-# Clean build artifacts:
-make clean
-```
-
-### Staging Layout (`_install/`):
-- **`_install/sbin/init`**: PID 1 Init & Titan Supervisor executable.
-- **`_install/lib/libarchutils.a`**: Master static library.
-- **`_install/lib/libarchutils.so`**: Master shared library.
-- **`_install/include/omnivault.h`**: Master umbrella API header.
-- **`_install/bin/`**: Standalone executables (`arch-utils`, `deb-pkg`, `rpm-pkg`, `arch-pkg`, `echelon_init`, `service`, `echctl`).
-
----
-
-## 📜 Architectural Guardrails & Rules
-
-All PID 1 development must comply strictly with the non-negotiable rules documented in [vines_readme/INIT_RULES.md](vines_readme/INIT_RULES.md):
+All PID 1 development complies strictly with the non-negotiable rules in [vines_readme/INIT_RULES.md](vines_readme/INIT_RULES.md):
 1. Zero Dynamic Heap Allocation (`malloc`-free).
 2. Zero Buffered `stdio` (`FILE *`-free).
 3. Pure ANSI C89 Compliance (`-std=c89 -pedantic`).
@@ -159,8 +184,10 @@ All PID 1 development must comply strictly with the non-negotiable rules documen
 
 ---
 
-## ⚖️ License & Heritage
+## Philosophy & Contact
 
-- **License**: GNU General Public License v3.0 (GPLv3).
-- **Heritage**: Built on Unix process isolation principles, Solaris SMF self-healing design, and Debian/OpenSolaris Indiana standards.
-- **Maintainer**: Christopher Michael Michko `<michkochris@gmail.com>` & Gemini AI Architect.
+*Built on Unix process isolation principles, Solaris SMF self-healing design, and clean-room **GPLv3** systems craft — a sovereign PID 1 metal floor engineered to boot, supervise, and recover without black boxes or external dependencies.*
+
+🧙 [michkochris@gmail.com](mailto:michkochris@gmail.com)
+
+<img src="./docs/echelon-wide-logo.svg" width="100%" alt="Echelon" />
